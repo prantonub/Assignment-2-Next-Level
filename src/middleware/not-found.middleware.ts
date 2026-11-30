@@ -3,7 +3,7 @@ import { AppError } from "../utils/app-error";
 
 const notFoundHandler = (
   req: Request,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ) => {
   next(

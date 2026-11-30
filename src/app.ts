@@ -1,0 +1,29 @@
+import express from "express";
+import cors from "cors";
+
+import globalErrorHandler from "./middleware/error.middleware";
+import notFoundHandler from "./middleware/not-found.middleware";
+
+const app = express();
+
+//Global middlewares
+app.use(cors());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+//Health check
+app.get("/", (_req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Welcome to EventHive API",
+    data: null,
+  });
+});
+
+//404 handler
+app.use(notFoundHandler);
+
+//Global error handler
+app.use(globalErrorHandler);
+
+export default app;

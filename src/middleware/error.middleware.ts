@@ -3,10 +3,7 @@ import { ZodError } from "zod";
 import { AppError } from "../utils/app-error";
 
 const globalErrorHandler: ErrorRequestHandler = (
-  err,
-  req,
-  res,
-  next
+ err, _req, res, _next
 ) => {
   let statusCode = 500;
   let message = "Internal Server Error";
