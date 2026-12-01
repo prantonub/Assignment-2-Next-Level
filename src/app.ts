@@ -3,12 +3,13 @@ import cors from "cors";
 
 import globalErrorHandler from "./middleware/error.middleware";
 import notFoundHandler from "./middleware/not-found.middleware";
-
+import authRoutes from "./modules/auth/routes/auth.routes";
 const app = express();
 
 //Global middlewares
 app.use(cors());
 app.use(express.json());
+app.use("/api/auth", authRoutes);
 app.use(express.urlencoded({ extended: true }));
 
 //Health check
