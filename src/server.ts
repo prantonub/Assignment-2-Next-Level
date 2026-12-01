@@ -1,3 +1,4 @@
+
 import app from "./app";
 import pool from "./config/db";
 import { env } from "./config/env";
@@ -10,12 +11,11 @@ const startServer = async (): Promise<void> => {
     console.log("Neon PostgreSQL connected successfully");
 
     // Start Express server
-    const server = app.listen(env.PORT, () => {
-      console.log(
-        `EventHive API running on port ${env.PORT}`
-      );
+    const server = app.listen(env.PORT, "0.0.0.0", () => {
+      console.log(`EventHive API running on port ${env.PORT}`);
     });
 
+    // Graceful shutdown
     const shutdown = async () => {
       console.log("Shutting down EventHive API...");
 
@@ -34,4 +34,5 @@ const startServer = async (): Promise<void> => {
     process.exit(1);
   }
 };
+
 startServer();
