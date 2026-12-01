@@ -38,16 +38,17 @@ export const loginUser = async (loginData: LoginInput) => {
     throw new AppError("Invalid email or password", 401);
   }
 
-  const token = jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-    },
-    env.JWT_SECRET,
-    {
-      expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"],
-    }
-  );
+const token = jwt.sign(
+  {
+    userId: user.id,
+    email: user.email,
+    role: user.role,
+  },
+  env.JWT_SECRET,
+  {
+    expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"],
+  }
+);
 
   return {
     token,
