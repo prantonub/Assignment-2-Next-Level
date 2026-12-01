@@ -1,5 +1,5 @@
 
-import { Request, Response, NextFunction } from "express";
+import { Response, NextFunction } from "express";
 import { AuthRequest } from "../../../middleware/auth.middleware";
 import bookingService from "../services/booking.service";
 import {

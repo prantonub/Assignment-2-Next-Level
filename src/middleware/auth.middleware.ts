@@ -1,20 +1,18 @@
 
-import { Request, Response, NextFunction } from "express";
+import { Request, Response, NextFunction, RequestHandler } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 
 interface JwtPayload {
-  userId: string;
+  userId: number;
   email: string;
-  role: string;
+  role: "attendee" | "organizer";
 }
 
-export interface AuthRequest extends Request {
-  user?: JwtPayload;
-}
+export type AuthRequest = Request;
 
-const authMiddleware = (
-  req: AuthRequest,
+const authMiddleware: RequestHandler = (
+  req: Request,
   res: Response,
   next: NextFunction
 ): void => {
@@ -37,7 +35,22 @@ const authMiddleware = (
       env.JWT_SECRET
     ) as JwtPayload;
 
-    req.user = decoded;
+    if (
+      typeof decoded.userId !== "number" ||
+      !["attendee", "organizer"].includes(decoded.role)
+    ) {
+      res.status(401).json({
+        success: false,
+        message: "Invalid authentication token",
+        data: null,
+      });
+      return;
+    }
+
+    req.user = {
+      userId: decoded.userId,
+      role: decoded.role,
+    };
 
     next();
   } catch (error) {

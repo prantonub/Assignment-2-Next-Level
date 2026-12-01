@@ -4,7 +4,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: {
-        id: number;
+        userId: number;
         role: "attendee" | "organizer";
       };
     }

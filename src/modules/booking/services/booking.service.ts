@@ -4,7 +4,6 @@ import bookingRepository from "../repositories/booking.repository";
 import {
   BookingQuery,
   CreateBookingInput,
-  BookingStatus,
 } from "../types/booking.types";
 
 class BookingService {
