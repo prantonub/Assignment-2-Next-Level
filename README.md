@@ -260,7 +260,7 @@ The backend is intended to be deployed using one of the following platforms:
 - Vercel
 
 **Live Backend URL:**
-
+https://eventhive-y4wr.onrender.com/
 ```text
 YOUR_LIVE_DEPLOYMENT_URL
 ```
