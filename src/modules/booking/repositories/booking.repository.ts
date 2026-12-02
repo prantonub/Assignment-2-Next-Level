@@ -1,5 +1,7 @@
+
 import { PoolClient } from "pg";
 import pool from "../../../config/db";
+import { AppError } from "../../../utils/app-error";
 import {
   Booking,
   BookingQuery,
@@ -28,32 +30,30 @@ class BookingRepository {
       );
 
       if (eventResult.rows.length === 0) {
-        throw Object.assign(new Error("Event not found"), {
-          statusCode: 404,
-        });
+        throw new AppError("Event not found", 404);
       }
 
       const event = eventResult.rows[0];
 
       if (Number(event.organizer_id) === attendeeId) {
-        throw Object.assign(
-          new Error("Organizers cannot book their own events"),
-          { statusCode: 403 }
+        throw new AppError(
+          "Organizers cannot book their own events",
+          403
         );
       }
 
       // Check if event date has already passed
       if (new Date(event.date).getTime() <= Date.now()) {
-        throw Object.assign(
-          new Error("Cannot book an event that has already started"),
-          { statusCode: 400 }
+        throw new AppError(
+          "Cannot book an event that has already started",
+          400
         );
       }
 
       if (Number(event.available_seats) < input.tickets_booked) {
-        throw Object.assign(
-          new Error("Not enough seats available"),
-          { statusCode: 400 }
+        throw new AppError(
+          "Not enough seats available",
+          400
         );
       }
 
@@ -178,26 +178,24 @@ class BookingRepository {
       );
 
       if (bookingResult.rows.length === 0) {
-        throw Object.assign(new Error("Booking not found"), {
-          statusCode: 404,
-        });
+        throw new AppError("Booking not found", 404);
       }
 
       const booking = bookingResult.rows[0];
 
       // Check booking ownership
       if (Number(booking.attendee_id) !== attendeeId) {
-        throw Object.assign(
-          new Error("You are not allowed to cancel this booking"),
-          { statusCode: 403 }
+        throw new AppError(
+          "You are not allowed to cancel this booking",
+          403
         );
       }
 
       // Check booking status
       if (booking.status === "cancelled") {
-        throw Object.assign(
-          new Error("Booking is already cancelled"),
-          { statusCode: 409 }
+        throw new AppError(
+          "Booking is already cancelled",
+          409
         );
       }
 
@@ -211,16 +209,16 @@ class BookingRepository {
       );
 
       if (eventResult.rows.length === 0) {
-        throw Object.assign(new Error("Event not found"), {
-          statusCode: 404,
-        });
+        throw new AppError("Event not found", 404);
       }
 
       // Check whether event has already started
-      if (new Date(eventResult.rows[0].date).getTime() <= Date.now()) {
-        throw Object.assign(
-          new Error("Cannot cancel booking after the event has started"),
-          { statusCode: 400 }
+      if (
+        new Date(eventResult.rows[0].date).getTime() <= Date.now()
+      ) {
+        throw new AppError(
+          "Cannot cancel booking after the event has started",
+          400
         );
       }
 
