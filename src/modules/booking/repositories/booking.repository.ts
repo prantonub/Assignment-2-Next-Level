@@ -1,4 +1,3 @@
-
 import { PoolClient } from "pg";
 import pool from "../../../config/db";
 import {
@@ -21,7 +20,7 @@ class BookingRepository {
 
       // Lock the event row to prevent simultaneous overbooking
       const eventResult = await client.query(
-        `SELECT id, organizer_id, price, available_seats
+        `SELECT id, organizer_id, price, available_seats, date
          FROM events
          WHERE id = $1
          FOR UPDATE`,
@@ -40,6 +39,14 @@ class BookingRepository {
         throw Object.assign(
           new Error("Organizers cannot book their own events"),
           { statusCode: 403 }
+        );
+      }
+
+      // Check if event date has already passed
+      if (new Date(event.date).getTime() <= Date.now()) {
+        throw Object.assign(
+          new Error("Cannot book an event that has already started"),
+          { statusCode: 400 }
         );
       }
 
@@ -161,13 +168,13 @@ class BookingRepository {
     try {
       await client.query("BEGIN");
 
-      // Lock the booking row
+      // Find booking and lock the row
       const bookingResult = await client.query(
         `SELECT *
          FROM bookings
-         WHERE id = $1 AND attendee_id = $2
+         WHERE id = $1
          FOR UPDATE`,
-        [bookingId, attendeeId]
+        [bookingId]
       );
 
       if (bookingResult.rows.length === 0) {
@@ -178,21 +185,44 @@ class BookingRepository {
 
       const booking = bookingResult.rows[0];
 
-      if (booking.status === "cancelled") {
+      // Check booking ownership
+      if (Number(booking.attendee_id) !== attendeeId) {
         throw Object.assign(
-          new Error("Booking is already cancelled"),
-          { statusCode: 400 }
+          new Error("You are not allowed to cancel this booking"),
+          { statusCode: 403 }
         );
       }
 
-      // Lock the event row
-      await client.query(
-        `SELECT id
+      // Check booking status
+      if (booking.status === "cancelled") {
+        throw Object.assign(
+          new Error("Booking is already cancelled"),
+          { statusCode: 409 }
+        );
+      }
+
+      // Lock and retrieve event
+      const eventResult = await client.query(
+        `SELECT id, date
          FROM events
          WHERE id = $1
          FOR UPDATE`,
         [booking.event_id]
       );
+
+      if (eventResult.rows.length === 0) {
+        throw Object.assign(new Error("Event not found"), {
+          statusCode: 404,
+        });
+      }
+
+      // Check whether event has already started
+      if (new Date(eventResult.rows[0].date).getTime() <= Date.now()) {
+        throw Object.assign(
+          new Error("Cannot cancel booking after the event has started"),
+          { statusCode: 400 }
+        );
+      }
 
       // Restore available seats
       await client.query(
@@ -205,7 +235,8 @@ class BookingRepository {
       // Update booking status
       const updatedResult = await client.query(
         `UPDATE bookings
-         SET status = 'cancelled'
+         SET status = 'cancelled',
+             updated_at = NOW()
          WHERE id = $1
          RETURNING *`,
         [bookingId]
