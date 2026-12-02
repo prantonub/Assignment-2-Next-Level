@@ -1,9 +1,13 @@
+
 import { ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
 import { AppError } from "../utils/app-error";
 
 const globalErrorHandler: ErrorRequestHandler = (
- err, _req, res, _next
+  err,
+  _req,
+  res,
+  _next
 ) => {
   let statusCode = 500;
   let message = "Internal Server Error";
@@ -26,7 +30,15 @@ const globalErrorHandler: ErrorRequestHandler = (
     message = "Invalid JSON request body";
   }
 
-  console.error(`[${statusCode}] ${message}`);
+  // Log the actual error for debugging
+  console.error("========== GLOBAL ERROR ==========");
+  console.error("Status:", statusCode);
+  console.error("Message:", message);
+  console.error("Original Error:", err);
+  if (err instanceof Error) {
+    console.error("Stack:", err.stack);
+  }
+  console.error("==================================");
 
   res.status(statusCode).json({
     success: false,
