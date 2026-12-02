@@ -6,8 +6,8 @@ import authorizeRoles from "../../../middleware/role.middleware";
 
 const router = Router();
 
-// All booking routes require an authenticated attendee
-router.use(authMiddleware, authorizeRoles("attendee"));
+// All booking routes require an authenticated attendee or organizer
+router.use(authMiddleware, authorizeRoles("attendee", "organizer"));
 
 // Create a booking
 router.post("/", bookingController.createBooking);
