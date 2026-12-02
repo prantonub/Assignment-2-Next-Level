@@ -1,29 +1,16 @@
-
-import { Response, NextFunction } from "express";
-import { AuthRequest } from "./auth.middleware";
+import { Request, Response, NextFunction } from "express";
+import { AppError } from "../utils/app-error";
 
 const authorizeRoles = (...allowedRoles: string[]) => {
-  return (
-    req: AuthRequest,
-    res: Response,
-    next: NextFunction
-  ): void => {
+  return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required",
-        data: null,
-      });
-      return;
+      return next(new AppError("Authentication required", 401));
     }
 
     if (!allowedRoles.includes(req.user.role)) {
-      res.status(403).json({
-        success: false,
-        message: "You are not authorized to access this resource",
-        data: null,
-      });
-      return;
+      return next(
+        new AppError("You are not authorized to access this resource", 403)
+      );
     }
 
     next();

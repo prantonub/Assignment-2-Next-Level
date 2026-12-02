@@ -1,26 +1,19 @@
-
-import { PoolClient } from "pg";
 import pool from "../../../config/db";
 import { AppError } from "../../../utils/app-error";
-import {
-  Booking,
-  BookingQuery,
-  CreateBookingInput,
-  PaginatedBookings,
-} from "../types/booking.types";
+import { CreateBookingInput } from "../booking.validation";
+import { Booking, BookingWithEvent } from "../types/booking.types";
 
 class BookingRepository {
-  // Create a booking with a safe seat inventory transaction
+  // Create a booking inside a transaction (row lock prevents overbooking)
   async create(
     attendeeId: number,
     input: CreateBookingInput
   ): Promise<Booking> {
-    const client: PoolClient = await pool.connect();
+    const client = await pool.connect();
 
     try {
       await client.query("BEGIN");
 
-      // Lock the event row to prevent simultaneous overbooking
       const eventResult = await client.query(
         `SELECT id, organizer_id, price, available_seats, date
          FROM events
@@ -29,57 +22,39 @@ class BookingRepository {
         [input.event_id]
       );
 
-      if (eventResult.rows.length === 0) {
+      const event = eventResult.rows[0];
+
+      if (!event) {
         throw new AppError("Event not found", 404);
       }
 
-      const event = eventResult.rows[0];
-
       if (Number(event.organizer_id) === attendeeId) {
-        throw new AppError(
-          "Organizers cannot book their own events",
-          403
-        );
+        throw new AppError("Organizers cannot book their own events", 403);
       }
 
-      // Check if event date has already passed
       if (new Date(event.date).getTime() <= Date.now()) {
-        throw new AppError(
-          "Cannot book an event that has already started",
-          400
-        );
+        throw new AppError("Cannot book an event that has already passed", 400);
       }
 
       if (Number(event.available_seats) < input.tickets_booked) {
-        throw new AppError(
-          "Not enough seats available",
-          400
-        );
+        throw new AppError("Insufficient available seats for this event", 400);
       }
 
-      const totalPrice =
-        Number(event.price) * input.tickets_booked;
-
-      // Reduce available seats
       await client.query(
         `UPDATE events
-         SET available_seats = available_seats - $1
+         SET available_seats = available_seats - $1,
+             updated_at = NOW()
          WHERE id = $2`,
         [input.tickets_booked, input.event_id]
       );
 
-      // Insert booking
+      // total_price = event.price * tickets_booked, computed in SQL (exact decimal math)
       const bookingResult = await client.query(
         `INSERT INTO bookings
-          (event_id, attendee_id, tickets_booked, total_price)
-         VALUES ($1, $2, $3, $4)
+           (event_id, attendee_id, tickets_booked, total_price)
+         VALUES ($1, $2, $3, ROUND($4::numeric * $3::int, 2))
          RETURNING *`,
-        [
-          input.event_id,
-          attendeeId,
-          input.tickets_booked,
-          totalPrice,
-        ]
+        [input.event_id, attendeeId, input.tickets_booked, event.price]
       );
 
       await client.query("COMMIT");
@@ -93,148 +68,89 @@ class BookingRepository {
     }
   }
 
-  // Get bookings belonging to one attendee
-  async findByAttendee(
-    attendeeId: number,
-    query: BookingQuery
-  ): Promise<PaginatedBookings> {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 10;
-    const offset = (page - 1) * limit;
-
-    const values: unknown[] = [attendeeId];
-    let whereClause = "WHERE attendee_id = $1";
-
-    if (query.status) {
-      values.push(query.status);
-      whereClause += ` AND status = $${values.length}`;
-    }
-
-    const countResult = await pool.query(
-      `SELECT COUNT(*) AS total
-       FROM bookings
-       ${whereClause}`,
-      values
-    );
-
-    const total = Number(countResult.rows[0].total);
-
+  // Bookings of one user (newest first) with nested event (JOIN)
+  async findByAttendee(attendeeId: number): Promise<BookingWithEvent[]> {
     const result = await pool.query(
-      `SELECT
-         b.*,
-         e.title AS event_title,
-         e.date AS event_date,
-         e.location AS event_location
+      `SELECT b.id, b.tickets_booked, b.total_price, b.status, b.created_at,
+              e.id AS e_id, e.title AS e_title,
+              e.date AS e_date, e.location AS e_location
        FROM bookings b
        JOIN events e ON e.id = b.event_id
-       ${whereClause}
-       ORDER BY b.created_at DESC
-       LIMIT $${values.length + 1}
-       OFFSET $${values.length + 2}`,
-      [...values, limit, offset]
+       WHERE b.attendee_id = $1
+       ORDER BY b.created_at DESC, b.id DESC`,
+      [attendeeId]
     );
 
-    return {
-      bookings: result.rows,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
+    return result.rows.map((row) => ({
+      id: row.id,
+      event: {
+        id: row.e_id,
+        title: row.e_title,
+        date: row.e_date,
+        location: row.e_location,
+      },
+      tickets_booked: row.tickets_booked,
+      total_price: row.total_price,
+      status: row.status,
+      created_at: row.created_at,
+    }));
   }
 
-  // Find one booking belonging to an attendee
-  async findById(
-    bookingId: number,
-    attendeeId: number
-  ): Promise<Booking | null> {
-    const result = await pool.query(
-      `SELECT *
-       FROM bookings
-       WHERE id = $1 AND attendee_id = $2`,
-      [bookingId, attendeeId]
-    );
-
-    return result.rows[0] ?? null;
-  }
-
-  // Cancel a booking and restore event seats safely
-  async cancel(
-    bookingId: number,
-    attendeeId: number
-  ): Promise<Booking> {
-    const client: PoolClient = await pool.connect();
+  // Cancel a booking and give the seats back
+  async cancel(bookingId: number, attendeeId: number): Promise<Booking> {
+    const client = await pool.connect();
 
     try {
       await client.query("BEGIN");
 
-      // Find booking and lock the row
       const bookingResult = await client.query(
-        `SELECT *
-         FROM bookings
-         WHERE id = $1
-         FOR UPDATE`,
+        `SELECT * FROM bookings WHERE id = $1 FOR UPDATE`,
         [bookingId]
       );
 
-      if (bookingResult.rows.length === 0) {
+      const booking = bookingResult.rows[0];
+
+      if (!booking) {
         throw new AppError("Booking not found", 404);
       }
 
-      const booking = bookingResult.rows[0];
-
-      // Check booking ownership
       if (Number(booking.attendee_id) !== attendeeId) {
-        throw new AppError(
-          "You are not allowed to cancel this booking",
-          403
-        );
+        throw new AppError("You are not allowed to cancel this booking", 403);
       }
 
-      // Check booking status
       if (booking.status === "cancelled") {
-        throw new AppError(
-          "Booking is already cancelled",
-          409
-        );
+        throw new AppError("Booking is already cancelled", 409);
       }
 
-      // Lock and retrieve event
       const eventResult = await client.query(
-        `SELECT id, date
-         FROM events
-         WHERE id = $1
-         FOR UPDATE`,
+        `SELECT id, date FROM events WHERE id = $1 FOR UPDATE`,
         [booking.event_id]
       );
 
-      if (eventResult.rows.length === 0) {
+      const event = eventResult.rows[0];
+
+      if (!event) {
         throw new AppError("Event not found", 404);
       }
 
-      // Check whether event has already started
-      if (
-        new Date(eventResult.rows[0].date).getTime() <= Date.now()
-      ) {
+      if (new Date(event.date).getTime() <= Date.now()) {
         throw new AppError(
-          "Cannot cancel booking after the event has started",
+          "Cannot cancel a booking after the event has started",
           400
         );
       }
 
-      // Restore available seats
       await client.query(
         `UPDATE events
-         SET available_seats = available_seats + $1
+         SET available_seats = available_seats + $1,
+             updated_at = NOW()
          WHERE id = $2`,
         [booking.tickets_booked, booking.event_id]
       );
 
-      // Update booking status
-      const updatedResult = await client.query(
+      const updated = await client.query(
         `UPDATE bookings
-         SET status = 'cancelled',
-             updated_at = NOW()
+         SET status = 'cancelled', updated_at = NOW()
          WHERE id = $1
          RETURNING *`,
         [bookingId]
@@ -242,7 +158,7 @@ class BookingRepository {
 
       await client.query("COMMIT");
 
-      return updatedResult.rows[0] as Booking;
+      return updated.rows[0] as Booking;
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;

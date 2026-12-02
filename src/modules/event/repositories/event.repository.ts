@@ -1,204 +1,211 @@
-
+import { PoolClient } from "pg";
 import pool from "../../../config/db";
-
-import {
-  Event,
-  CreateEventInput,
-  UpdateEventInput,
-  EventQuery,
-} from "../types/event.types";
+import { AppError } from "../../../utils/app-error";
+import { CreateEventInput, UpdateEventInput } from "../event.validation";
+import { Event, EventWithOrganizer } from "../types/event.types";
 
 class EventRepository {
-  // Create a new event
-  async create(
-    data: CreateEventInput,
-    organizerId: number
-  ): Promise<Event> {
-    const query = `
-      INSERT INTO events (
-        title,
-        description,
-        category,
-        date,
-        location,
-        total_seats,
-        available_seats,
-        price,
-        organizer_id
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
-      RETURNING *
-    `;
-
-    const values = [
-      data.title,
-      data.description,
-      data.category,
-      data.date,
-      data.location,
-      data.total_seats,
-      data.price,
-      organizerId,
-    ];
-
-    const result = await pool.query(query, values);
+  // Create event (available_seats = total_seats)
+  async create(data: CreateEventInput, organizerId: number): Promise<Event> {
+    const result = await pool.query(
+      `INSERT INTO events
+        (title, description, category, date, location,
+         total_seats, available_seats, price, organizer_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
+       RETURNING *`,
+      [
+        data.title,
+        data.description,
+        data.category,
+        data.date,
+        data.location,
+        data.total_seats,
+        data.price,
+        organizerId,
+      ]
+    );
 
     return result.rows[0];
   }
 
-  // Find all events with search, filter and pagination
-  async findAll(
-    filters: EventQuery
-  ): Promise<{ events: Event[]; total: number }> {
-    const page = filters.page ?? 1;
-    const limit = filters.limit ?? 10;
-    const offset = (page - 1) * limit;
-
-    const conditions: string[] = [];
+  // All events, optional case-insensitive partial search on title/description
+  async findAll(search?: string): Promise<Event[]> {
     const values: unknown[] = [];
+    let where = "";
 
-    if (filters.category) {
-      values.push(filters.category);
-      conditions.push(`category ILIKE $${values.length}`);
+    if (search) {
+      // escape LIKE wildcards so they are matched literally
+      values.push(`%${search.replace(/[\\%_]/g, "\\$&")}%`);
+      where = "WHERE title ILIKE $1 OR description ILIKE $1";
     }
 
-    if (filters.search) {
-      values.push(`%${filters.search}%`);
-      const index = values.length;
-
-      conditions.push(
-        `(title ILIKE $${index} OR description ILIKE $${index} OR location ILIKE $${index})`
-      );
-    }
-
-    const whereClause = conditions.length
-      ? `WHERE ${conditions.join(" AND ")}`
-      : "";
-
-    const countQuery = `
-      SELECT COUNT(*)::int AS total
-      FROM events
-      ${whereClause}
-    `;
-
-    const countResult = await pool.query(
-      countQuery,
+    const result = await pool.query(
+      `SELECT * FROM events
+       ${where}
+       ORDER BY created_at DESC, id DESC`,
       values
     );
 
-    const total = countResult.rows[0].total;
+    return result.rows;
+  }
 
-    const eventQuery = `
-      SELECT *
-      FROM events
-      ${whereClause}
-      ORDER BY date ASC
-      LIMIT $${values.length + 1}
-      OFFSET $${values.length + 2}
-    `;
+  // Single event with organizer details (JOIN)
+  async findByIdWithOrganizer(id: number): Promise<EventWithOrganizer | null> {
+    const result = await pool.query(
+      `SELECT e.*,
+              u.id AS org_id, u.name AS org_name, u.email AS org_email
+       FROM events e
+       JOIN users u ON u.id = e.organizer_id
+       WHERE e.id = $1`,
+      [id]
+    );
 
-    const result = await pool.query(eventQuery, [
-      ...values,
-      limit,
-      offset,
-    ]);
+    const row = result.rows[0];
+    if (!row) return null;
+
+    const { org_id, org_name, org_email, ...event } = row;
 
     return {
-      events: result.rows,
-      total,
-    };
+      ...event,
+      organizer: { id: org_id, name: org_name, email: org_email },
+    } as EventWithOrganizer;
   }
 
-  // Find event by ID
-  async findById(id: number): Promise<Event | null> {
-    const query = `
-      SELECT *
-      FROM events
-      WHERE id = $1
-    `;
+  // Locks the event row and checks existence (404) and ownership (403)
+  private async lockOwnedEvent(
+    client: PoolClient,
+    id: number,
+    userId: number
+  ): Promise<Event> {
+    const result = await client.query(
+      `SELECT * FROM events WHERE id = $1 FOR UPDATE`,
+      [id]
+    );
 
-    const result = await pool.query(query, [id]);
+    const event = result.rows[0] as Event | undefined;
 
-    return result.rows[0] ?? null;
+    if (!event) {
+      throw new AppError("Event not found", 404);
+    }
+
+    if (Number(event.organizer_id) !== userId) {
+      throw new AppError("You are not allowed to modify this event", 403);
+    }
+
+    return event;
   }
 
-  // Update event
+  // Update only provided fields; recalculate seats when total_seats changes
   async update(
     id: number,
-    organizerId: number,
+    userId: number,
     data: UpdateEventInput
-  ): Promise<Event | null> {
-    const allowedFields = [
-      "title",
-      "description",
-      "category",
-      "date",
-      "location",
-      "total_seats",
-      "price",
-    ] as const;
+  ): Promise<Event> {
+    const client = await pool.connect();
 
-    const values: unknown[] = [];
-    const updates: string[] = [];
+    try {
+      await client.query("BEGIN");
 
-    for (const field of allowedFields) {
-      const value = data[field];
+      await this.lockOwnedEvent(client, id, userId);
 
-      if (value !== undefined) {
-        values.push(value);
+      const sets: string[] = [];
+      const values: unknown[] = [];
 
-        if (field === "total_seats") {
-          updates.push(
-            `total_seats = $${values.length}`
-          );
-          updates.push(
-            `available_seats = available_seats + ($${values.length} - total_seats)`
-          );
-        } else {
-          updates.push(
-            `${field} = $${values.length}`
-          );
+      const fields = [
+        "title",
+        "description",
+        "category",
+        "date",
+        "location",
+        "total_seats",
+        "price",
+      ] as const;
+
+      for (const field of fields) {
+        const value = data[field];
+        if (value !== undefined) {
+          values.push(value);
+          sets.push(`${field} = $${values.length}`);
         }
       }
+
+      if (data.total_seats !== undefined) {
+        const soldResult = await client.query(
+          `SELECT COALESCE(SUM(tickets_booked), 0)::int AS sold
+           FROM bookings
+           WHERE event_id = $1 AND status = 'confirmed'`,
+          [id]
+        );
+
+        const sold: number = soldResult.rows[0].sold;
+        const newAvailable = data.total_seats - sold;
+
+        if (newAvailable < 0) {
+          throw new AppError(
+            "Total seats cannot be lower than the tickets already sold",
+            400
+          );
+        }
+
+        values.push(newAvailable);
+        sets.push(`available_seats = $${values.length}`);
+      }
+
+      sets.push("updated_at = NOW()");
+      values.push(id);
+
+      const result = await client.query(
+        `UPDATE events
+         SET ${sets.join(", ")}
+         WHERE id = $${values.length}
+         RETURNING *`,
+        values
+      );
+
+      await client.query("COMMIT");
+
+      return result.rows[0] as Event;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
     }
-
-    if (updates.length === 0) {
-      return null;
-    }
-
-    values.push(id, organizerId);
-
-    const query = `
-      UPDATE events
-      SET ${updates.join(", ")}
-      WHERE id = $${values.length - 1}
-        AND organizer_id = $${values.length}
-      RETURNING *
-    `;
-
-    const result = await pool.query(query, values);
-
-    return result.rows[0] ?? null;
   }
 
-  // Delete event
-  async delete(
-    id: number,
-    organizerId: number
-  ): Promise<Event | null> {
-    const query = `
-      DELETE FROM events
-      WHERE id = $1
-        AND organizer_id = $2
-      RETURNING *
-    `;
+  // Delete event unless it has confirmed bookings
+  async delete(id: number, userId: number): Promise<void> {
+    const client = await pool.connect();
 
-    const result = await pool.query(query, [
-      id,
-      organizerId,
-    ]);
+    try {
+      await client.query("BEGIN");
 
-    return result.rows[0] ?? null;
+      await this.lockOwnedEvent(client, id, userId);
+
+      const confirmed = await client.query(
+        `SELECT 1 FROM bookings
+         WHERE event_id = $1 AND status = 'confirmed'
+         LIMIT 1`,
+        [id]
+      );
+
+      if (confirmed.rows.length > 0) {
+        throw new AppError(
+          "Cannot delete an event that has confirmed bookings",
+          400
+        );
+      }
+
+      // cancelled bookings are removed by ON DELETE CASCADE
+      await client.query(`DELETE FROM events WHERE id = $1`, [id]);
+
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }
 

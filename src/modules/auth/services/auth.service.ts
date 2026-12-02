@@ -40,8 +40,7 @@ export const loginUser = async (loginData: LoginInput) => {
 
 const token = jwt.sign(
   {
-    userId: user.id,
-    email: user.email,
+    id: user.id,
     role: user.role,
   },
   env.JWT_SECRET,

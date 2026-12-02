@@ -1,11 +1,10 @@
-
 import { Request, Response, NextFunction, RequestHandler } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
+import { AppError } from "../utils/app-error";
 
 interface JwtPayload {
-  userId: number;
-  email: string;
+  id: number;
   role: "attendee" | "organizer";
 }
 
@@ -13,52 +12,44 @@ export type AuthRequest = Request;
 
 const authMiddleware: RequestHandler = (
   req: Request,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ): void => {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.trim()) {
+    return next(new AppError("Authentication token is required", 401));
+  }
+
+  // Accepts both "Bearer <token>" and "<token>"
+  const parts = authHeader.trim().split(/\s+/);
+  let token: string | undefined;
+
+  if (parts.length === 1) {
+    token = parts[0];
+  } else if (parts.length === 2 && parts[0].toLowerCase() === "bearer") {
+    token = parts[1];
+  }
+
+  if (!token) {
+    return next(new AppError("Invalid authentication token", 401));
+  }
+
   try {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication token is required",
-        data: null,
-      });
-      return;
-    }
-
-    const token = authHeader.split(" ")[1];
-
-    const decoded = jwt.verify(
-      token,
-      env.JWT_SECRET
-    ) as JwtPayload;
+    const decoded = jwt.verify(token, env.JWT_SECRET) as unknown as JwtPayload;
 
     if (
-      typeof decoded.userId !== "number" ||
+      typeof decoded !== "object" ||
+      typeof decoded.id !== "number" ||
       !["attendee", "organizer"].includes(decoded.role)
     ) {
-      res.status(401).json({
-        success: false,
-        message: "Invalid authentication token",
-        data: null,
-      });
-      return;
+      return next(new AppError("Invalid authentication token", 401));
     }
 
-    req.user = {
-      userId: decoded.userId,
-      role: decoded.role,
-    };
-
+    req.user = { id: decoded.id, role: decoded.role };
     next();
-  } catch (error) {
-    res.status(401).json({
-      success: false,
-      message: "Invalid or expired authentication token",
-      data: null,
-    });
+  } catch {
+    next(new AppError("Invalid or expired authentication token", 401));
   }
 };
 

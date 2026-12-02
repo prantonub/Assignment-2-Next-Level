@@ -8,7 +8,7 @@ export const signup = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const validatedData = signupSchema.parse(req.body);
+    const validatedData = signupSchema.parse(req.body ?? {});
 
     const user = await signupUser(validatedData);
 
@@ -28,7 +28,7 @@ export const login = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const validatedData = loginSchema.parse(req.body);
+    const validatedData = loginSchema.parse(req.body ?? {});
 
     const result = await loginUser(validatedData);
 

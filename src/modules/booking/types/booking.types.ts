@@ -1,4 +1,3 @@
-
 export type BookingStatus = "confirmed" | "cancelled";
 
 export interface Booking {
@@ -12,21 +11,16 @@ export interface Booking {
   updated_at: Date;
 }
 
-export interface CreateBookingInput {
-  event_id: number;
+export interface BookingWithEvent {
+  id: number;
+  event: {
+    id: number;
+    title: string;
+    date: Date;
+    location: string;
+  };
   tickets_booked: number;
-}
-
-export interface BookingQuery {
-  page?: number;
-  limit?: number;
-  status?: BookingStatus;
-}
-
-export interface PaginatedBookings {
-  bookings: Booking[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
+  total_price: string;
+  status: BookingStatus;
+  created_at: Date;
 }

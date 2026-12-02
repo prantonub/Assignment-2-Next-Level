@@ -1,4 +1,3 @@
-
 export interface Event {
   id: number;
   title: string;
@@ -14,37 +13,10 @@ export interface Event {
   updated_at: Date;
 }
 
-export interface CreateEventInput {
-  title: string;
-  description: string;
-  category: string;
-  date: string;
-  location: string;
-  total_seats: number;
-  price: number;
-}
-
-export interface UpdateEventInput {
-  title?: string;
-  description?: string;
-  category?: string;
-  date?: string;
-  location?: string;
-  total_seats?: number;
-  price?: number;
-}
-
-export interface EventQuery {
-  category?: string;
-  search?: string;
-  page?: number;
-  limit?: number;
-}
-
-export interface PaginatedEvents {
-  events: Event[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
+export interface EventWithOrganizer extends Event {
+  organizer: {
+    id: number;
+    name: string;
+    email: string;
+  };
 }
