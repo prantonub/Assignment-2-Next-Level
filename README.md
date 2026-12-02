@@ -118,7 +118,7 @@ Make sure you have installed:
 ### 1. Clone the Repository
 
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
+git clone https://github.com/prantonub/Assignment-2-Next-Level
 ```
 
 ### 2. Navigate to the Project Directory
@@ -260,9 +260,9 @@ The backend is intended to be deployed using one of the following platforms:
 - Vercel
 
 **Live Backend URL:**
-https://eventhive-y4wr.onrender.com/
+
 ```text
-YOUR_LIVE_DEPLOYMENT_URL
+https://eventhive-y4wr.onrender.com/
 ```
 
 ### Database Hosting
@@ -278,7 +278,7 @@ Make sure the production environment variables are configured securely in your d
 **Interview Video Link:**
 
 ```text
-YOUR_PUBLIC_INTERVIEW_VIDEO_URL
+https://youtu.be/u81LYiko4zA?si=_BH41ZcK01JD6Kos
 ```
 
 The interview video should be publicly accessible to the evaluators.
@@ -294,23 +294,13 @@ It also includes:
 - Not-found middleware
 - Custom application error utility
 
-## Submission Information
-
-| Requirement | Submission |
-|---|---|
-| GitHub Repository | YOUR_PUBLIC_GITHUB_REPOSITORY_URL |
-| Live Backend | YOUR_LIVE_DEPLOYMENT_URL |
-| Interview Video | YOUR_PUBLIC_INTERVIEW_VIDEO_URL |
-| Database | NeonDB |
 
 ## Author
 
 **Md Tauhidul Islam Pranto**
 
-Computer Science & Engineering Student  
-Full-Stack Developer
-
-GitHub: https://github.com/prantonub
+Computer Science & Engineering Student (2023-2026) 
+Full-Stack Developer 
 
 ## License
 
